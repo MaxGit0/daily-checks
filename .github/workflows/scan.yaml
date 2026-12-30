@@ -1,0 +1,57 @@
+name: KOL scan
+
+on:
+  schedule:
+    # Every 10 minutes (public repo: Actions minutes are free and unlimited).
+    # GitHub may start scheduled runs a few minutes late when it is busy.
+    - cron: "3-59/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      all_3_letter:
+        description: "Test: alert on every 3-letter ticker, also without meaning"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # commit wallets.json / words.json after /add, /word ...
+
+concurrency:
+  group: kol-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+
+      # Holdings snapshot + alerted coins live in the Actions cache, not in git,
+      # so there is no commit every 10 minutes.
+      - uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: kol-state-${{ github.run_id }}
+          restore-keys: kol-state-
+
+      - name: Scan wallets
+        run: python3 scan.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RPC_URL: ${{ secrets.RPC_URL }}
+          ALL_3_LETTER: ${{ github.event.inputs.all_3_letter || 'false' }}
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: state
+          key: kol-state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save wallet and word changes
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add wallets.json words.json .keepalive
+          git diff --cached --quiet || { git commit -m "Update wallets/words from Telegram"; git push; }
