@@ -1,4 +1,4 @@
-# Pump.fun KOL alerts
+# Daily checks
 
 Telegram alert when a followed Solana wallet (Slingoor, Carrot, ...) **buys a coin whose
 ticker is 3 letters that mean something**:
@@ -47,7 +47,7 @@ Changes are committed to `wallets.json` / `words.json`; you can also edit those 
 Repository secrets: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, optional `RPC_URL` (e.g. a free
 Helius RPC URL if the public Solana RPC gets slow).
 
-Actions → KOL scan → Run workflow, with *alert on every 3-letter ticker* ticked, is a quick test.
+Actions → checks → Run workflow, with *alert on every 3-letter ticker* ticked, is a quick test.
 
 GitHub switches schedules off after 60 days without commits; the scan touches `.keepalive`
 once a month to prevent that.

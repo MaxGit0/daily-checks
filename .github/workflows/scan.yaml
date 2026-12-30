@@ -1,4 +1,4 @@
-name: KOL scan
+name: checks
 
 on:
   schedule:
@@ -16,7 +16,7 @@ permissions:
   contents: write   # commit wallets.json / words.json after /add, /word ...
 
 concurrency:
-  group: kol-scan
+  group: checks
   cancel-in-progress: false
 
 jobs:
@@ -31,8 +31,8 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: state
-          key: kol-state-${{ github.run_id }}
-          restore-keys: kol-state-
+          key: state-${{ github.run_id }}
+          restore-keys: state-
 
       - name: Scan wallets
         run: python3 scan.py
@@ -46,7 +46,7 @@ jobs:
         if: always()
         with:
           path: state
-          key: kol-state-${{ github.run_id }}-${{ github.run_attempt }}
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Save wallet and word changes
         if: always()
