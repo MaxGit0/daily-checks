@@ -9,7 +9,7 @@ Telegram alert when **a wallet you follow** (Slingoor, Carrot, ...) buys a coin 
 - 💡 bonus line when the name spells the ticker out (`$USB` "Ultra Small Boobs") or the ticker is a
   known word from [`words.json`](words.json) (`$BTC`, `$AMD`, `$CIA` ...). Not required for an alert.
 
-Runs on GitHub Actions every 30 minutes. The repo is public, so Actions minutes are free and do
+Runs on GitHub Actions every 15 minutes. The repo is public, so Actions minutes are free and do
 not count against the 2000 private minutes used by the other projects.
 
 ## How it works
@@ -27,10 +27,10 @@ Every run (`scan.py`, standard library only, ~10 s):
    When that can't be worked out (paid with another coin), the alert is silent and shows `MC at buy ?`.
 
 The first snapshot of a new wallet only sets a baseline (no alerts for coins it already holds).
-The snapshot is kept in the Actions cache, so there is no commit every 30 minutes.
+The snapshot is kept in the Actions cache, so there is no commit every 15 minutes.
 
 **Limits:** a coin bought *and fully sold* between two checks is not seen. Alerts arrive
-up to ~30 minutes after the buy (more when GitHub starts the schedule late).
+up to ~15 minutes after the buy (more when GitHub starts the schedule late).
 
 ## Bot commands
 
@@ -44,7 +44,7 @@ up to ~30 minutes after the buy (more when GitHub starts the schedule late).
 | `/word ABC meaning` / `/unword ABC` | add / remove a known 3-letter word (bonus line only) |
 | `/help` | this list |
 
-Commands are read at the next run (max ~30 min). Only your chat can control the bot.
+Commands are read at the next run (max ~15 min). Only your chat can control the bot.
 Changes are committed to `wallets.json` / `settings.json` / `words.json`; you can also edit those on GitHub.
 
 ## Settings

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pump.fun KOL alerts: only the wallets you follow.
 
-Every run (GitHub Actions, every 30 min) this script:
+Every run (GitHub Actions, every 15 min) this script:
   1. reads Telegram commands (/add, /remove, /list, /maxmc, /only3, /word ...),
   2. takes a snapshot of the coins each wallet in wallets.json holds
      (2 cheap RPC calls per wallet, no matter how much spam it receives),
@@ -141,7 +141,7 @@ def send(text, silent=False):
 
 HELP = (
     "<b>Pump.fun KOL alerts</b>\n"
-    "Checks every 30 min. Alerts when a wallet you follow buys a 3-letter coin.\n"
+    "Checks every 15 min. Alerts when a wallet you follow buys a 3-letter coin.\n"
     "🚨 loud when the market cap at the buy is under your limit, silent above.\n\n"
     "/add NAME WALLET – follow a wallet\n"
     "/remove NAME – stop following\n"
@@ -150,7 +150,7 @@ HELP = (
     "/only3 on|off – only 3-letter tickers (now: {only3})\n"
     "/word ABC meaning – add a known 3-letter word\n"
     "/unword ABC – remove a word\n"
-    "Commands are read at the next check (max ~30 min)."
+    "Commands are read at the next check (max ~15 min)."
 )
 
 
