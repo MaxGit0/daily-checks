@@ -7,13 +7,13 @@ on:
     - cron: "13,43 * * * *"
   workflow_dispatch:
     inputs:
-      all_3_letter:
-        description: "Test: alert on every 3-letter ticker, also without meaning"
+      any_ticker:
+        description: "Test: alert loudly on every buy (any ticker, any market cap)"
         type: boolean
         default: false
 
 permissions:
-  contents: write   # commit wallets.json / words.json after /add, /word ...
+  contents: write   # commit wallets.json / words.json / settings.json after bot commands
 
 concurrency:
   group: checks
@@ -40,7 +40,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           RPC_URL: ${{ secrets.RPC_URL }}
-          ALL_3_LETTER: ${{ github.event.inputs.all_3_letter || 'false' }}
+          ANY_TICKER: ${{ github.event.inputs.any_ticker || 'false' }}
 
       - uses: actions/cache/save@v4
         if: always()
@@ -53,5 +53,5 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add wallets.json words.json .keepalive
-          git diff --cached --quiet || { git commit -m "Update wallets/words from Telegram"; git push; }
+          git add wallets.json words.json settings.json .keepalive
+          git diff --cached --quiet || { git commit -m "Update settings from Telegram"; git push; }

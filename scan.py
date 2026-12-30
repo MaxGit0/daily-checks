@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Pump.fun KOL alerts.
+"""Pump.fun KOL alerts: only the wallets you follow.
 
 Every run (GitHub Actions, every 30 min) this script:
-  1. reads Telegram commands (/add, /remove, /list, /word, /unword, /help),
+  1. reads Telegram commands (/add, /remove, /list, /maxmc, /only3, /word ...),
   2. takes a snapshot of the coins each wallet in wallets.json holds
      (2 cheap RPC calls per wallet, no matter how much spam it receives),
   3. coins that are new or grew since the last snapshot are candidates,
-  4. a candidate alerts on Telegram when its ticker is 3 letters that mean
-     something and the wallet signed the buy itself (airdrop spam ignored):
-       - the name spells it out ($USB "Universal Serial Bus"), or
-       - it is a known word from words.json ($BTC, $AMD, $CIA ...).
+  4. keeps real buys: the wallet signed the transaction itself in the last
+     6 hours (airdrop spam ignored), with a 3-letter ticker (/only3 off: any),
+  5. computes the market cap AT THE BUY (SOL paid / coins received x supply):
+       under $10K (/maxmc) -> 🚨 loud alert, above -> silent alert.
+     When the name spells the ticker out ($USB "Universal Serial Bus") or the
+     ticker is a known word (words.json) that is shown as a bonus.
 
 Limit: a coin bought AND fully sold between two checks is not seen.
 Standard library only, so the GitHub job needs no pip install.
@@ -30,7 +32,7 @@ RPC = os.environ.get("RPC_URL") or PUBLIC_RPC
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 CHAT = os.environ.get("TELEGRAM_CHAT_ID", "")
 DRY = os.environ.get("DRY_RUN") == "1"            # print instead of sending
-ALL3 = os.environ.get("ALL_3_LETTER") == "true"   # alert every 3-letter ticker
+ANY = os.environ.get("ANY_TICKER") == "true"      # test: every ticker, every MC, loud
 TX_VERSION = 1  # Solana now has v1 transactions; v0/legacy still parse
 TOKEN_PROGRAMS = ("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",   # SPL Token
                   "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb")   # Token-2022
@@ -39,13 +41,15 @@ STATE_FILE = "state/state.json"
 WALLETS_FILE = "wallets.json"
 WORDS_FILE = "words.json"
 KEEPALIVE_FILE = ".keepalive"
+SETTINGS_FILE = "settings.json"
+DEFAULT_SETTINGS = {"max_mc": 10000, "only_3_letters": True}
 
 WSOL = "So11111111111111111111111111111111111111112"
-SKIP_MINTS = {
-    WSOL,
+STABLES = {
     "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",  # USDC
     "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",  # USDT
 }
+SKIP_MINTS = {WSOL} | STABLES
 BASE58 = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
 SMALL_WORDS = {"of", "the", "and", "a", "an", "for", "on", "in", "to"}
 
@@ -117,13 +121,13 @@ def money(x):
 
 
 # ---------------------------------------------------------------- telegram
-def send(text):
+def send(text, silent=False):
     if DRY or not TOKEN or not CHAT:
         print("---- TELEGRAM ----\n" + text)
         return
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
     data = {"chat_id": CHAT, "text": text, "parse_mode": "HTML",
-            "disable_web_page_preview": True}
+            "disable_web_page_preview": True, "disable_notification": silent}
     try:
         http(url, data, tries=3)
     except urllib.error.HTTPError as e:
@@ -137,18 +141,20 @@ def send(text):
 
 HELP = (
     "<b>Pump.fun KOL alerts</b>\n"
-    "Checks every 30 min. Alerts when a wallet buys a 3-letter coin that means something "
-    "($USB = Universal Serial Bus, $BTC, $AMD ...).\n\n"
+    "Checks every 30 min. Alerts when a wallet you follow buys a 3-letter coin.\n"
+    "🚨 loud when the market cap at the buy is under your limit, silent above.\n\n"
     "/add NAME WALLET – follow a wallet\n"
     "/remove NAME – stop following\n"
     "/list – wallets followed\n"
-    "/word ABC meaning – add a 3-letter word\n"
+    "/maxmc 10000 – loud-alert limit in $ (now: {max_mc})\n"
+    "/only3 on|off – only 3-letter tickers (now: {only3})\n"
+    "/word ABC meaning – add a known 3-letter word\n"
     "/unword ABC – remove a word\n"
     "Commands are read at the next check (max ~30 min)."
 )
 
 
-def handle_commands(state, wallets, words):
+def handle_commands(state, wallets, words, cfg):
     """Read Telegram commands. Returns True when wallets/words changed."""
     if not TOKEN or DRY:
         return False
@@ -197,8 +203,17 @@ def handle_commands(state, wallets, words):
             words.pop(args[0].upper())
             changed = True
             send(f"🗑 Word removed: <b>{args[0].upper()}</b>")
-        elif cmd in ("/help", "/start", "/word", "/unword"):
-            send(HELP)
+        elif cmd == "/maxmc" and args and re.fullmatch(r"\d+(k|K)?", args[0]):
+            cfg["max_mc"] = int(args[0].rstrip("kK")) * (1000 if args[0][-1] in "kK" else 1)
+            changed = True
+            send(f"✅ Loud alerts for buys under <b>{money(cfg['max_mc'])}</b> market cap")
+        elif cmd == "/only3" and args and args[0].lower() in ("on", "off"):
+            cfg["only_3_letters"] = args[0].lower() == "on"
+            changed = True
+            send("✅ Only 3-letter tickers" if cfg["only_3_letters"] else "✅ All tickers")
+        elif cmd in ("/help", "/start", "/word", "/unword", "/maxmc", "/only3"):
+            send(HELP.format(max_mc=money(cfg["max_mc"]),
+                             only3="on" if cfg["only_3_letters"] else "off"))
     return changed
 
 
@@ -216,7 +231,7 @@ def signed_by(tx, wallet):
 
 
 def buys_in(tx, wallet):
-    """[(mint, amount, sol_spent)] for coins the wallet bought in this tx."""
+    """[(mint, amount, sol_spent, usd_stable_spent)] for coins bought in this tx."""
     meta = tx.get("meta") or {}
     if meta.get("err") or not signed_by(tx, wallet):
         return []
@@ -236,7 +251,8 @@ def buys_in(tx, wallet):
         i = keys.index(wallet)
         sol = (meta["preBalances"][i] - meta["postBalances"][i]) / 1e9
     sol += pre.get(WSOL, 0) - post.get(WSOL, 0)
-    return [(m, a - pre.get(m, 0), sol) for m, a in post.items()
+    usd = sum(pre.get(m, 0) - post.get(m, 0) for m in STABLES)
+    return [(m, a - pre.get(m, 0), sol, max(usd, 0)) for m, a in post.items()
             if m not in SKIP_MINTS and a - pre.get(m, 0) > 0]
 
 
@@ -256,7 +272,7 @@ def holdings(wallet):
 
 def find_buy(wallet, mint, token_account):
     """Newest transaction on this coin that the wallet signed and that raised
-    its balance: (signature, time, sol_spent), or None for airdrop spam."""
+    its balance: (signature, time, sol_spent, usd_spent, amount), or None for airdrop spam."""
     sigs = rpc("getSignaturesForAddress", [token_account, {"limit": 8}]) or []
     for s in sigs:
         if s.get("err"):
@@ -267,9 +283,9 @@ def find_buy(wallet, mint, token_account):
         except RuntimeError as e:
             print("  skip tx", s["signature"][:12], str(e)[:120])
             continue
-        for m, amt, sol in buys_in(tx or {"transaction": {"message": {"accountKeys": []}}}, wallet):
+        for m, amt, sol, usd in buys_in(tx or {"transaction": {"message": {"accountKeys": []}}}, wallet):
             if m == mint:
-                return s["signature"], tx.get("blockTime") or s.get("blockTime") or 0, sol
+                return s["signature"], tx.get("blockTime") or s.get("blockTime") or 0, sol, usd, amt
     return None
 
 
@@ -332,23 +348,59 @@ def token_info(mints):
     return info
 
 
+def ticker(symbol):
+    return re.sub(r"[^A-Za-z0-9]", "", symbol or "").upper()
+
+
 def meaning(symbol, name, words):
-    """(kind, explanation) when the ticker is 3 letters that mean something."""
-    t = re.sub(r"[^A-Za-z0-9]", "", symbol or "")
-    if not re.fullmatch(r"[A-Za-z]{3}", t):
+    """Explanation when a 3-letter ticker means something, else None."""
+    t = ticker(symbol)
+    if not re.fullmatch(r"[A-Z]{3}", t):
         return None
-    t = t.upper()
     # words of the name, also splitting CamelCase ("UniversalSerialBus")
     ws = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+", name or "")
     initials = "".join(w[0] for w in ws).upper()
     initials_big = "".join(w[0] for w in ws if w.lower() not in SMALL_WORDS).upper()
     if len(ws) >= 2 and t in (initials, initials_big):
-        return "acronym", f"{t} = {name}"
+        return f"{t} = {name} (spelled out in the name)"
     if t in words:
-        return "known", f"{t} = {words[t]}"
-    if ALL3:
-        return "3letters", "3-letter ticker"
+        return f"{t} = {words[t]}"
     return None
+
+
+def sol_usd():
+    try:
+        r = http("https://lite-api.jup.ag/price/v3?ids=" + WSOL, tries=2)
+        return float(r[WSOL]["usdPrice"])
+    except Exception as e:
+        print("jupiter SOL price failed:", e)
+    try:
+        pairs = http("https://api.dexscreener.com/tokens/v1/solana/" + WSOL, tries=2)
+        best = max((p for p in pairs if (p.get("baseToken") or {}).get("address") == WSOL),
+                   key=lambda p: (p.get("liquidity") or {}).get("usd") or 0)
+        return float(best["priceUsd"])
+    except Exception as e:
+        print("dexscreener SOL price failed:", e)
+    return None
+
+
+def paid_usd(sol, usd, sol_price):
+    """Dollars paid: SOL (minus rough fees/tips/rent) plus USDC/USDT."""
+    if sol > 0.01 and sol_price:
+        usd += max(sol - 0.0025, sol * 0.97) * sol_price
+    return usd
+
+
+def entry_mc(mint, amount, usd):
+    """Market cap at the moment of the buy, from what the wallet paid."""
+    if usd < 1 or amount <= 0:
+        return None
+    try:
+        supply = float(rpc("getTokenSupply", [mint])["value"]["uiAmountString"])
+    except Exception as e:
+        print("supply failed:", mint, e)
+        return None
+    return usd / amount * supply
 
 
 # ---------------------------------------------------------------- main
@@ -356,9 +408,11 @@ def main():
     state = load(STATE_FILE, {})
     wallets = load(WALLETS_FILE, {})
     words = load(WORDS_FILE, {})
-    if handle_commands(state, wallets, words):
+    cfg = {**DEFAULT_SETTINGS, **load(SETTINGS_FILE, {})}
+    if handle_commands(state, wallets, words, cfg):
         save(WALLETS_FILE, wallets)
         save(WORDS_FILE, words)
+        save(SETTINGS_FILE, cfg)
 
     held = state.setdefault("holdings", {})     # wallet -> {mint: amount}
     alerted = state.setdefault("alerted", {})   # mint -> {"t": time, "by": [names]}
@@ -384,12 +438,17 @@ def main():
             held.pop(w)
 
     info = token_info(list(cand)) if cand else {}
-    names = {}
+    only3 = cfg["only_3_letters"] and not ANY
+    buys = []   # (mint, name, sig, time, sol, usd, amount)
+    checks = 0
     for mint, who in cand.items():
         i = info.get(mint) or {}
-        if not meaning(i.get("symbol"), i.get("name"), words):
+        if only3 and not re.fullmatch(r"[A-Z]{3}", ticker(i.get("symbol"))):
             continue  # most candidates stop here, before any extra RPC call
         for name, wallet, acc in who:
+            checks += 1
+            if checks > 60:  # keep one run short; leftovers are rare spam floods
+                break
             try:
                 buy = find_buy(wallet, mint, acc)
             except Exception as e:
@@ -400,41 +459,46 @@ def main():
             elif time.time() - buy[1] > 6 * 3600:
                 print(f"  {name} {i.get('symbol')}: last own buy is old, balance grew otherwise")
             else:
-                names.setdefault(mint, []).append((name, buy[0], buy[1], mint, 0, buy[2]))
-    print(f"{len(cand)} new/grown coins, {len(names)} meaningful 3-letter buys")
+                buys.append((mint, name) + buy)
+    print(f"{len(cand)} new/grown coins, {len(buys)} buys to alert")
 
-    for mint, buys in names.items():
+    price = sol_usd() if buys else None
+    for mint, name, sig, ts, sol, usd, amt in sorted(buys, key=lambda b: b[3]):
         i = info.get(mint) or {}
-        why = meaning(i.get("symbol"), i.get("name"), words)
-        if not why:
-            continue
         prev = alerted.get(mint)
-        buyers = []
-        for name, sig, ts, _, amt, sol in buys:
-            if name in buyers or (prev and name in prev["by"]):
-                continue
-            buyers.append(name)
-            first = not prev and len(buyers) == 1
-            sym = html.escape(re.sub(r"\s", "", i.get("symbol", "")).upper())
-            icon = "🔤" if why[0] == "acronym" else "📖" if why[0] == "known" else "🔹"
-            age = f" · coin {ago(i['created'])[:-4]} old" if i.get("created") else ""
-            lines = [
-                f"{icon} <b>${sym}</b> — {html.escape(i.get('name', ''))}" if first
-                else f"👥 <b>${sym}</b> also bought by <b>{html.escape(name)}</b>",
-                f"👤 <b>{html.escape(name)}</b> bought" + (f" {sol:.2f} SOL" if sol > 0.001 else "")
-                + f" · {ago(ts)}",
-                f"💡 {html.escape(why[1])}" + (" (spelled out in the name)" if why[0] == "acronym" else ""),
-                f"💰 MC {money(i.get('mc'))}" + (f" · {html.escape(i['dex'])}" if i.get("dex") else "") + age,
-                f"<code>{mint}</code>",
-                f'<a href="https://pump.fun/coin/{mint}">pump.fun</a> · '
-                f'<a href="https://dexscreener.com/solana/{mint}">DexScreener</a> · '
-                f'<a href="https://solscan.io/tx/{sig}">tx</a>',
-            ]
-            if prev or not first:
-                lines[2:4] = lines[3:4]  # short "also bought" message
-            send("\n".join(lines))
-        if buyers:
-            alerted[mint] = {"t": time.time(), "by": (prev["by"] if prev else []) + buyers}
+        if prev and name in prev["by"]:
+            continue
+        spent = paid_usd(sol, usd, price)
+        mc = entry_mc(mint, amt, spent)
+        under = mc is not None and mc <= cfg["max_mc"]
+        loud = under or ANY
+        sym = html.escape(ticker(i.get("symbol")) or "?")
+        why = meaning(i.get("symbol"), i.get("name"), words)
+        mc_txt = f"MC at buy <b>{money(mc)}</b>" if mc else "MC at buy ?"
+        now_txt = f" · now {money(i.get('mc'))}" if i.get("mc") else ""
+        age = f" · coin {ago(i['created'])[:-4]} old" if i.get("created") else ""
+        head = (f"🚨 <b>${sym}</b> UNDER {money(cfg['max_mc'])}" if under
+                else f"🧪 <b>${sym}</b> (test)" if ANY else f"🔹 <b>${sym}</b>")
+        if prev:
+            head = f"👥 <b>${sym}</b> also bought by <b>{html.escape(name)}</b>" + (" 🚨" if under else "")
+        lines = [
+            head + (f" — {html.escape(i.get('name', ''))}" if not prev else ""),
+            f"👤 <b>{html.escape(name)}</b> bought"
+            + (f" {sol:.2f} SOL" if sol > 0.01 else f" {money(usd)}" if usd >= 1 else "")
+            + (f" (~{money(spent)})" if sol > 0.01 and spent else "")
+            + f" · {ago(ts)}",
+            f"💰 {mc_txt}{now_txt}" + (f" · {html.escape(i['dex'])}" if i.get("dex") else "") + age,
+        ]
+        if why and not prev:
+            lines.append(f"💡 {html.escape(why)}")
+        lines += [
+            f"<code>{mint}</code>",
+            f'<a href="https://pump.fun/coin/{mint}">pump.fun</a> · '
+            f'<a href="https://dexscreener.com/solana/{mint}">DexScreener</a> · '
+            f'<a href="https://solscan.io/tx/{sig}">tx</a>',
+        ]
+        send("\n".join(lines), silent=not loud)
+        alerted[mint] = {"t": time.time(), "by": (prev["by"] if prev else []) + [name]}
 
     # forget coins alerted more than 7 days ago
     week = time.time() - 7 * 86400
