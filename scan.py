@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pump.fun KOL alerts.
 
-Every run (GitHub Actions, every 10 min) this script:
+Every run (GitHub Actions, every 30 min) this script:
   1. reads Telegram commands (/add, /remove, /list, /word, /unword, /help),
   2. takes a snapshot of the coins each wallet in wallets.json holds
      (2 cheap RPC calls per wallet, no matter how much spam it receives),
@@ -137,14 +137,14 @@ def send(text):
 
 HELP = (
     "<b>Pump.fun KOL alerts</b>\n"
-    "Checks every 15 min. Alerts when a wallet buys a 3-letter coin that means something "
+    "Checks every 30 min. Alerts when a wallet buys a 3-letter coin that means something "
     "($USB = Universal Serial Bus, $BTC, $AMD ...).\n\n"
     "/add NAME WALLET – follow a wallet\n"
     "/remove NAME – stop following\n"
     "/list – wallets followed\n"
     "/word ABC meaning – add a 3-letter word\n"
     "/unword ABC – remove a word\n"
-    "Commands are read at the next check (max ~15 min)."
+    "Commands are read at the next check (max ~30 min)."
 )
 
 

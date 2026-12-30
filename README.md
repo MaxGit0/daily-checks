@@ -7,7 +7,7 @@ ticker is 3 letters that mean something**:
 - 📖 the letters are a known word from [`words.json`](words.json): `$BTC`, `$AMD`, `$CIA`, `$NBA` ...
 - 👥 when another followed wallet buys the same coin later, a short "also bought by" alert follows
 
-Runs on GitHub Actions every 10 minutes. The repo is public, so Actions minutes are free and do
+Runs on GitHub Actions every 30 minutes. The repo is public, so Actions minutes are free and do
 not count against the 2000 private minutes used by the other projects.
 
 ## How it works
@@ -23,10 +23,10 @@ Every run (`scan.py`, standard library only, ~20 s):
    the buy itself in the last 6 hours. Fake airdrops of `$BTC` etc. are ignored this way.
 
 The first snapshot of a new wallet only sets a baseline (no alerts for coins it already holds).
-The snapshot is kept in the Actions cache, so there is no commit every 10 minutes.
+The snapshot is kept in the Actions cache, so there is no commit every 30 minutes.
 
 **Limits:** a coin bought *and fully sold* between two checks is not seen. Alerts arrive
-up to ~10 minutes after the buy (more when GitHub starts the schedule late).
+up to ~30 minutes after the buy (more when GitHub starts the schedule late).
 
 ## Bot commands
 
@@ -39,7 +39,7 @@ up to ~10 minutes after the buy (more when GitHub starts the schedule late).
 | `/unword ABC` | remove a word |
 | `/help` | this list |
 
-Commands are read at the next run (max ~10 min). Only your chat can control the bot.
+Commands are read at the next run (max ~30 min). Only your chat can control the bot.
 Changes are committed to `wallets.json` / `words.json`; you can also edit those files on GitHub.
 
 ## Settings

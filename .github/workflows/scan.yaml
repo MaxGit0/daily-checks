@@ -2,9 +2,9 @@ name: checks
 
 on:
   schedule:
-    # Every 10 minutes (public repo: Actions minutes are free and unlimited).
+    # Every 30 minutes (public repo: Actions minutes are free and unlimited).
     # GitHub may start scheduled runs a few minutes late when it is busy.
-    - cron: "3-59/10 * * * *"
+    - cron: "13,43 * * * *"
   workflow_dispatch:
     inputs:
       all_3_letter:
